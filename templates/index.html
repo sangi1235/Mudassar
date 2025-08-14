@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline Communicator</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>Offline Communicator</h1>
+
+        <div class="data-management">
+            <h2>Data Management</h2>
+            <a href="{{ url_for('export_data') }}" class="button">Export All Data</a>
+            <form action="{{ url_for('import_data') }}" method="post" enctype="multipart/form-data" class="import-form">
+                <input type="file" name="import_file" accept=".zip" required>
+                <button type="submit">Import Data</button>
+            </form>
+        </div>
+
+        <div class="main-content">
+            <!-- Left Column: Messages -->
+            <div class="column">
+                <h2>Text Messages</h2>
+                <div class="message-form">
+                    <form action="{{ url_for('add_message') }}" method="post">
+                        <textarea name="content" placeholder="Write a new message..." required></textarea>
+                        <button type="submit">Send Message</button>
+                    </form>
+                </div>
+                <div class="messages-list">
+                    <h3>History</h3>
+                    {% for message in messages %}
+                    <div class="message-item">
+                        <p>{{ message['content'] }}</p>
+                        <span class="timestamp">{{ message['timestamp'].strftime('%Y-%m-%d %H:%M') }}</span>
+                    </div>
+                    {% else %}
+                    <p>No messages yet.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Right Column: Voice Memos -->
+            <div class="column">
+                <h2>Voice Memos</h2>
+                <div class="voice-recorder">
+                    <button id="startRecord">Start Recording</button>
+                    <button id="stopRecord" disabled>Stop Recording</button>
+                    <button id="uploadMemo" disabled>Upload Memo</button>
+                    <p id="status"></p>
+                </div>
+                <div class="memos-list">
+                    <h3>History</h3>
+                    {% for memo in voice_memos %}
+                    <div class="memo-item">
+                        <p>{{ memo['filename'] }}</p>
+                        <audio controls src="{{ url_for('play', filename=memo['filename']) }}"></audio>
+                        <span class="timestamp">{{ memo['timestamp'].strftime('%Y-%m-%d %H:%M') }}</span>
+                    </div>
+                    {% else %}
+                    <p>No voice memos yet.</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const startRecordBtn = document.getElementById('startRecord');
+            const stopRecordBtn = document.getElementById('stopRecord');
+            const uploadMemoBtn = document.getElementById('uploadMemo');
+            const statusEl = document.getElementById('status');
+
+            let mediaRecorder;
+            let audioChunks = [];
+
+            // Start Recording
+            startRecordBtn.addEventListener('click', async () => {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorder = new MediaRecorder(stream);
+
+                    mediaRecorder.ondataavailable = event => {
+                        audioChunks.push(event.data);
+                    };
+
+                    mediaRecorder.onstop = () => {
+                        stopRecordBtn.disabled = true;
+                        uploadMemoBtn.disabled = false;
+                        statusEl.textContent = 'Recording stopped. Ready to upload.';
+                    };
+
+                    mediaRecorder.start();
+                    startRecordBtn.disabled = true;
+                    stopRecordBtn.disabled = false;
+                    uploadMemoBtn.disabled = true;
+                    statusEl.textContent = 'Recording...';
+                    audioChunks = []; // Clear previous recording chunks
+
+                } catch (err) {
+                    console.error('Error accessing microphone:', err);
+                    statusEl.textContent = 'Error: Could not access microphone.';
+                }
+            });
+
+            // Stop Recording
+            stopRecordBtn.addEventListener('click', () => {
+                if (mediaRecorder && mediaRecorder.state === 'recording') {
+                    mediaRecorder.stop();
+                }
+            });
+
+            // Upload Memo
+            uploadMemoBtn.addEventListener('click', async () => {
+                if (audioChunks.length === 0) {
+                    statusEl.textContent = 'No audio recorded.';
+                    return;
+                }
+
+                const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+                const formData = new FormData();
+                formData.append('audio', audioBlob, 'recording.wav');
+
+                statusEl.textContent = 'Uploading...';
+
+                try {
+                    const response = await fetch("{{ url_for('add_memo') }}", {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (response.ok) {
+                        // The server handles the redirect, so the page will reload automatically.
+                        window.location.reload();
+                    } else {
+                        throw new Error('Upload failed');
+                    }
+                } catch (err) {
+                    console.error('Error uploading memo:', err);
+                    statusEl.textContent = 'Upload failed. Please try again.';
+                } finally {
+                    uploadMemoBtn.disabled = true;
+                    startRecordBtn.disabled = false;
+                }
+            });
+        });
+    </script>
+</body>
+</html>
